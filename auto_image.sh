@@ -1,4 +1,7 @@
-TOPIC="${1:-a determined young anime hero standing on a cliff overlooking misty mountains at golden sunset}"
+#!/data/data/com.termux/files/usr/bin/bash
+set -e
+
+TOPIC="${1:-a determined young explorer}"
 
 PROMPT=$(curl -s https://api.numes.ai/api/v1/chat/completions \
   -H "Content-Type: application/json" \
@@ -12,7 +15,15 @@ PROMPT=$(curl -s https://api.numes.ai/api/v1/chat/completions \
 [ -z "$PROMPT" ] && PROMPT="$TOPIC, high quality anime style, dramatic lighting"
 
 ENCODED=$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))" "$PROMPT")
-curl -s -L "https://image.pollinations.ai/prompt/${ENCODED}?width=1280&height=720&nologo=true" -o ./scene1.png
+
+curl -s -L --max-time 90 "https://image.pollinations.ai/prompt/${ENCODED}?width=1280&height=720&nologo=true" -o ./scene1.png || true
+
+SIZE=$(wc -c < ./scene1.png 2>/dev/null || echo 0)
+if [ "$SIZE" -lt 5000 ]; then
+  echo "Primary image response too small ($SIZE bytes), using fallback..."
+  curl -s -L --max-time 60 "https://picsum.photos/1280/720" -o ./scene1.png || true
+fi
+
 cp ./scene1.png /sdcard/Download/scene1.png 2>/dev/null || true
 echo "Prompt: $PROMPT"
 ls -lh ./scene1.png
