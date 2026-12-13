@@ -20,7 +20,6 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install --no-cache-dir edge-tts
-
       - name: Run voice and image scripts
         run: |
           chmod +x auto_voice.sh auto_image.sh
