@@ -6,7 +6,7 @@ on:
       topic:
         description: "Scene topic"
         required: false
-        default: "a determined young anime hero standing on a cliff overlooking misty mountains at golden sunset"
+      default: "a determined young explorer"
 
 jobs:
   generate:
