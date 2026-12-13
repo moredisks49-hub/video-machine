@@ -7,5 +7,5 @@ TEXT=$(curl -s https://api.numes.ai/api/v1/chat/completions \
     "max_tokens": 600
   }' | python3 -c "import sys, json; data=json.load(sys.stdin); msg=data['choices'][0]['message']; out=(msg.get('content') or msg.get('reasoning') or '').strip(); print(out)")
 
-edge-tts --text "$TEXT" --write-media ~/output.mp3
+edge-tts --text "$TEXT" --write-media ./output.mp3
 echo "Generated: $TEXT"

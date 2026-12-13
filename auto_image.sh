@@ -12,7 +12,7 @@ PROMPT=$(curl -s https://api.numes.ai/api/v1/chat/completions \
 [ -z "$PROMPT" ] && PROMPT="$TOPIC, high quality anime style, dramatic lighting"
 
 ENCODED=$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))" "$PROMPT")
-curl -s -L "https://image.pollinations.ai/prompt/${ENCODED}?width=1280&height=720&nologo=true" -o ~/scene1.png
-cp ~/scene1.png /sdcard/Download/scene1.png 2>/dev/null || true
+curl -s -L "https://image.pollinations.ai/prompt/${ENCODED}?width=1280&height=720&nologo=true" -o ./scene1.png
+cp ./scene1.png /sdcard/Download/scene1.png 2>/dev/null || true
 echo "Prompt: $PROMPT"
-ls -lh ~/scene1.png
+ls -lh ./scene1.png
