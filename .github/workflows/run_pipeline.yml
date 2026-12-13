@@ -1,0 +1,36 @@
+name: Run Cloud Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Scene topic"
+        required: false
+        default: "a determined young anime hero standing on a cliff overlooking misty mountains at golden sunset"
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python and edge-tts
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --no-cache-dir edge-tts
+
+      - name: Run voice and image scripts
+        run: |
+          chmod +x auto_voice.sh auto_image.sh
+          ./auto_voice.sh
+          ./auto_image.sh "${{ inputs.topic }}"
+
+      - name: Upload generated assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-assets
+          path: |
+            output.mp3
+            scene1.png
