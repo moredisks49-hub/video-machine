@@ -26,6 +26,15 @@ jobs:
           chmod +x auto_voice.sh auto_image.sh
           ./auto_voice.sh
           ./auto_image.sh "${{ inputs.topic }}"
+      - name: Generate video with SVD
+        env:
+          HF_TOKEN: ${{ secrets.HF_SVD_TOKEN }}
+        run: |
+          curl -s -X POST "https://api-inference.huggingface.co/models/stabilityai/stable-video-diffusion-img2vid-xt" \
+            -H "Authorization: Bearer $HF_TOKEN" \
+            --data-binary @scene1.png \
+            --output scene1.mp4
+            
 
       - name: Upload generated assets
         uses: actions/upload-artifact@v4
