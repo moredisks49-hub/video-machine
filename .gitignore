@@ -1,0 +1,9 @@
+# Generated pipeline assets (see run_pipeline.yml / montage_engine.py)
+scene1.png
+scene1.mp4
+scene2.png
+output.mp3
+final.mp4
+montage_work/
+__pycache__/
+*.pyc

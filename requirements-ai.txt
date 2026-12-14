@@ -1,0 +1,23 @@
+# OPTIONAL GPU dependencies for true local open-source image-to-video
+# generation with Diffusers (montage_engine.py --backend diffusers).
+#
+# Do NOT install this on the hosted CPU runners in run_pipeline.yml: a video
+# Diffusion model needs a CUDA/MPS GPU with several GB of VRAM and hours of
+# CPU time would still not finish. Install it on a GPU workstation or a
+# self-hosted GPU runner instead:
+#
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124  # adjust for your CUDA
+#   pip install -r requirements-ai.txt
+#   python3 montage_engine.py --image scene1.png --audio output.mp3 \
+#       --backend diffusers --strict-ai
+#
+# The default model is stabilityai/stable-video-diffusion-img2vid-xt
+# (open weights, Apache-2.0 Diffusers code). Pass --model-id to use another
+# open image-to-video model, e.g. THUDM/CogVideoX-5b-I2V or Wan-AI/Wan2.1-I2V-14B-480P.
+torch
+diffusers>=0.31
+transformers>=4.44
+accelerate>=0.30
+huggingface_hub>=0.24
+imageio>=2.31
+imageio-ffmpeg>=0.5

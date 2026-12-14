@@ -7,130 +7,111 @@ on:
         description: "Scene topic"
         required: false
         default: "a determined young explorer"
+      template:
+        description: "Visual template for the montage"
+        required: false
+        type: choice
+        default: "cinematic"
+        options:
+          - cinematic
+          - dynamic
+          - minimal
+      ai_backend:
+        description: "AI video backend (auto = local Diffusers if a GPU is present, else HF Inference, else Ken Burns fallback; diffusers needs a GPU runner)"
+        required: false
+        type: choice
+        default: "auto"
+        options:
+          - auto
+          - diffusers
+          - hf-inference
+          - kenburns
+      strict_ai:
+        description: "Fail if no AI backend can generate video (no Ken Burns fallback)"
+        required: false
+        type: boolean
+        default: false
+      title:
+        description: "Optional title text overlaid on the video"
+        required: false
+        default: ""
 
 jobs:
   generate:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Python and edge-tts
+      - name: Setup Python and install dependencies
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install --no-cache-dir edge-tts
+      - name: Install Python dependencies and ffmpeg
+        run: |
+          pip install --no-cache-dir -r requirements.txt
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       - name: Run voice and image scripts
         run: |
           chmod +x auto_voice.sh auto_image.sh
           ./auto_voice.sh
           ./auto_image.sh "${{ inputs.topic }}"
-      - name: Generate video with SVD
+
+      # The montage engine supersedes the old inline shell SVD step: it
+      # orchestrates true open-source AI image-to-video generation from
+      # scene1.png (local Diffusers on a GPU, or the HF Inference API when
+      # HF_TOKEN is set, with a loudly logged Ken Burns fallback on CPU-only
+      # runners), then assembles output.mp3 + clips with MoviePy/FFmpeg:
+      # visual template, transitions/effects, audio sync, 1080p export.
+      # GPU generation on a self-hosted runner needs requirements-ai.txt:
+      #   pip install -r requirements-ai.txt   # then --backend diffusers
+      - name: Generate AI video and assemble final montage (1080p)
         env:
           HF_TOKEN: ${{ secrets.HF_SVD_TOKEN }}
         run: |
-          response_file="$(mktemp)"
-          writeout_file="$(mktemp)"
-          fallback_file="$(mktemp --suffix=.mp4)"
-          trap 'rm -f "$response_file" "$writeout_file" "$fallback_file"' EXIT
-          rm -f scene1.mp4
-
-          is_valid_mp4() {
-            [ -s "$1" ] || return 1
-            sig="$(head -c 8 "$1" 2>/dev/null | tail -c 4)"
-            [ "$sig" = "ftyp" ] || return 1
-            if command -v ffprobe >/dev/null 2>&1; then
-              fmt="$(ffprobe -v error -show_entries format=format_name -of default=noprint_wrappers=1:nokey=1 "$1" 2>/dev/null || true)"
-              case "$fmt" in
-                *mp4*|*mov*|*m4a*|*3gp*|*3g2*|*mj2*) ;;
-                *) return 1 ;;
-              esac
-              stream_type="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$1" 2>/dev/null || true)"
-              [ "$stream_type" = "video" ] || return 1
-              return 0
-            fi
-            if command -v ffmpeg >/dev/null 2>&1; then
-              ffmpeg -v error -i "$1" -f null - >/dev/null 2>&1 || return 1
-            fi
-            return 0
-          }
-
-          make_fallback_mp4() {
-            target_file="$1"
-            if ! command -v ffmpeg >/dev/null 2>&1; then
-              echo "::warning::ffmpeg not found; attempting to install it"
-              sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg || true
-            fi
-            command -v ffmpeg >/dev/null 2>&1 || return 1
-            if [ -s scene1.png ] && [ -s output.mp3 ]; then
-              ffmpeg -y -v error -loop 1 -i scene1.png -i output.mp3 -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1" -c:v libx264 -tune stillimage -c:a aac -b:a 192k -pix_fmt yuv420p -shortest "$target_file" && return 0 || true
-            fi
-            if [ -s scene1.png ]; then
-              ffmpeg -y -v error -loop 1 -framerate 25 -i scene1.png -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1" -c:v libx264 -tune stillimage -pix_fmt yuv420p -t 3 "$target_file" && return 0 || true
-            fi
-            if [ -s output.mp3 ]; then
-              ffmpeg -y -v error -f lavfi -i color=c=black:s=1280x720:r=25 -i output.mp3 -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest "$target_file" && return 0 || true
-            fi
-            ffmpeg -y -v error -f lavfi -i color=c=black:s=1280x720:r=25 -c:v libx264 -pix_fmt yuv420p -t 3 "$target_file"
-          }
-
-          svd_ok=0
-          if [ -z "${HF_TOKEN:-}" ]; then
-            echo "::warning::HF_TOKEN is empty; skipping SVD endpoint and using ffmpeg fallback"
-          else
-            curl -sS -X POST "https://router.huggingface.co/hf-inference/models/stabilityai/stable-video-diffusion-img2vid-xt" \
-              -H "Authorization: Bearer $HF_TOKEN" \
-              --data-binary @scene1.png \
-              -o "$response_file" \
-              -w "\nHTTP_STATUS:%{http_code}\n" > "$writeout_file" || true
-            cat "$writeout_file"
-            http_status="$(sed -n 's/^HTTP_STATUS://p' "$writeout_file" | tr -d '\r')"
-            case "$http_status" in
-              2[0-9][0-9]) ;;
-              *)
-                echo "::warning::SVD endpoint returned HTTP_STATUS:${http_status:-unknown} (paid, restricted, or unavailable); falling back to ffmpeg"
-                echo "--- SVD response body ---"
-                head -c 2048 "$response_file" 2>/dev/null || true
-                echo
-                rm -f scene1.mp4
-                http_status="fallback"
-                ;;
-            esac
-            if [ "$http_status" != "fallback" ]; then
-              if is_valid_mp4 "$response_file"; then
-                mv "$response_file" scene1.mp4
-                svd_ok=1
-                echo "Downloaded SVD scene1.mp4 validated (non-empty, valid MP4 container)"
-              else
-                echo "::warning::Downloaded SVD response is empty or not a valid MP4; discarding it and falling back to ffmpeg"
-                echo "--- SVD response body ---"
-                head -c 2048 "$response_file" 2>/dev/null || true
-                echo
-                rm -f scene1.mp4
-              fi
-            fi
+          args=(
+            --image scene1.png
+            --audio output.mp3
+            --output final.mp4
+            --template "${{ inputs.template }}"
+            --backend "${{ inputs.ai_backend }}"
+            --workdir montage_work
+            --width 1920 --height 1080 --fps 30
+            --video-bitrate 12000k --audio-bitrate 192k
+          )
+          if [ -n "${{ inputs.title }}" ]; then
+            args+=(--title "${{ inputs.title }}")
           fi
-
-          if [ "$svd_ok" -ne 1 ]; then
-            rm -f scene1.mp4
-            if make_fallback_mp4 "$fallback_file" && is_valid_mp4 "$fallback_file"; then
-              mv "$fallback_file" scene1.mp4
-              echo "Fallback scene1.mp4 generated with ffmpeg from existing assets and validated"
-            else
-              rm -f scene1.mp4
-              echo "::error::SVD endpoint failed and ffmpeg fallback did not produce a valid scene1.mp4"
-              exit 1
-            fi
+          if [ "${{ inputs.strict_ai }}" = "true" ]; then
+            args+=(--strict-ai)
           fi
-          echo "scene1.mp4 ready: $(wc -c < scene1.mp4) bytes"
-            
+          python3 montage_engine.py "${args[@]}"
 
-      - name: Upload generated assets
+      - name: Verify final video (1080p H.264 + AAC)
+        run: |
+          test -s final.mp4
+          echo "--- ffprobe ---"
+          ffprobe -v error -show_format -show_streams final.mp4
+          codec="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 final.mp4)"
+          size="$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 final.mp4)"
+          audio_codec="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 final.mp4 || true)"
+          echo "video=$codec $size audio=$audio_codec"
+          [ "$codec" = "h264" ] || { echo "::error::final.mp4 video codec is not h264"; exit 1; }
+          [ "$size" = "1920,1080" ] || { echo "::error::final.mp4 is not 1920x1080 (got $size)"; exit 1; }
+          [ -n "$audio_codec" ] || { echo "::error::final.mp4 has no audio stream"; exit 1; }
+          duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 final.mp4)"
+          echo "duration=${duration}s size=$(wc -c < final.mp4) bytes"
+
+      - name: Upload generated assets and final video
         uses: actions/upload-artifact@v4
         with:
           name: generated-assets
+          if-no-files-found: warn
           path: |
             output.mp3
             scene1.png
-            scene1.mp4
+            final.mp4
+            montage_work/clips/*.mp4
+            montage_work/montage_report.json

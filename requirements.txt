@@ -1,0 +1,10 @@
+# Runtime dependencies for the montage engine (montage_engine.py) and the
+# asset scripts (auto_voice.sh needs edge-tts). Deliberately light: these
+# install cleanly on a CPU-only CI runner. MoviePy pulls in imageio-ffmpeg,
+# which ships an FFmpeg binary, so rendering also works without a system
+# ffmpeg (the workflow still installs one for ffprobe verification).
+moviepy>=2.0,<3.0
+Pillow>=10.0
+numpy>=1.26
+imageio-ffmpeg>=0.5
+edge-tts>=7.0
