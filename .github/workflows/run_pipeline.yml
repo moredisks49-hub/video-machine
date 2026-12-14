@@ -34,3 +34,4 @@ jobs:
           path: |
             output.mp3
             scene1.png
+            scene1.mp4
