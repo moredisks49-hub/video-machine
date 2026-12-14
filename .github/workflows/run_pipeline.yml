@@ -30,10 +30,48 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_SVD_TOKEN }}
         run: |
-          curl -fsS -X POST "https://router.huggingface.co/hf-inference/models/stabilityai/stable-video-diffusion-img2vid-xt" \
+          if [ -z "${HF_TOKEN:-}" ]; then
+            echo "::error::HF_TOKEN is empty; HF_SVD_TOKEN secret may not be set"
+            rm -f scene1.mp4
+            exit 1
+          fi
+          response_file="$(mktemp)"
+          writeout_file="$(mktemp)"
+          trap 'rm -f "$response_file" "$writeout_file"' EXIT
+          curl -sS -X POST "https://router.huggingface.co/hf-inference/models/stabilityai/stable-video-diffusion-img2vid-xt" \
             -H "Authorization: Bearer $HF_TOKEN" \
             --data-binary @scene1.png \
-            --output scene1.mp4
+            -o "$response_file" \
+            -w "\nHTTP_STATUS:%{http_code}\n" > "$writeout_file" || true
+          cat "$writeout_file"
+          http_status="$(sed -n 's/^HTTP_STATUS://p' "$writeout_file" | tr -d '\r')"
+          case "$http_status" in
+            2[0-9][0-9]) ;;
+            *)
+              echo "::error::SVD request failed with HTTP_STATUS:${http_status:-unknown}"
+              echo "--- SVD response body ---"
+              cat "$response_file"
+              echo
+              rm -f scene1.mp4
+              exit 1
+              ;;
+          esac
+          if [ ! -s "$response_file" ]; then
+            echo "::error::scene1.mp4 is empty"
+            echo "--- SVD response body ---"
+            cat "$response_file"
+            rm -f scene1.mp4
+            exit 1
+          fi
+          if ! dd if="$response_file" bs=1 skip=4 count=4 status=none 2>/dev/null | grep -q "ftyp"; then
+            echo "::error::scene1.mp4 is invalid (missing MP4 ftyp signature)"
+            echo "--- SVD response body ---"
+            cat "$response_file"
+            echo
+            rm -f scene1.mp4
+            exit 1
+          fi
+          mv "$response_file" scene1.mp4
             
 
       - name: Upload generated assets
